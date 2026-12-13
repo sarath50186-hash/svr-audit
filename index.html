@@ -886,6 +886,24 @@ function bindPeriod(){
   document.querySelectorAll('.md-seg button').forEach(b=>b.onclick=()=>openDashboard({month:DASH_SEL.month, gran:b.dataset.g}));
   const wSel=document.getElementById('mdWeek'); if(wSel) wSel.onchange=()=>openDashboard({month:DASH_SEL.month, gran:'week', week:wSel.value||null});
 }
+/* ---- photos attached to checklist items, scoped to the login's sections by the backend ---- */
+async function loadDashPhotos(rep,hostId,onlySection){
+  const host=document.getElementById(hostId); if(!host) return;
+  try{
+    const mk=(rep.month&&rep.month.key)||new Date().toISOString().slice(0,7);
+    const [y,m]=mk.split('-').map(Number); const last=new Date(y,m,0).getDate();
+    const outlets=(CONFIG.OUTLETS_BY_BRAND&&CONFIG.OUTLETS_BY_BRAND[SESSION.brand])||[];
+    const r=await apiAuthed({action:'checklist_data',outlets,from:`${mk}-01`,to:`${mk}-${String(last).padStart(2,'0')}`});
+    if(!r.ok){ host.innerHTML='<div class="md-callout">'+(r.error||'Could not load photos')+'</div>'; return; }
+    let items=(r.items||[]).filter(i=>i.photo&&/^https?:/.test(i.photo));
+    if(onlySection) items=items.filter(i=>i.sec===onlySection);
+    if(!items.length){ host.innerHTML='<div class="md-callout" style="color:var(--muted)">No photos attached '+(onlySection?'for '+onlySection+' ':'')+'in this period yet. HODs can tap the camera icon on any checklist point to attach one.</div>'; return; }
+    const idOf=u=>{const m1=u.match(/\/d\/([^/]+)/)||u.match(/[?&]id=([^&]+)/);return m1?m1[1]:null;};
+    const nm=o=>String(o).replace(/^Sangeetha - /,'');
+    host.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">'+items.map(i=>{const id=idOf(i.photo);const th=id?`https://drive.google.com/thumbnail?id=${id}&sz=w400`:i.photo;
+      return `<a href="${i.photo}" target="_blank" rel="noopener" style="display:block;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;text-decoration:none;color:inherit"><img src="${th}" loading="lazy" style="width:100%;height:120px;object-fit:cover;display:block" alt=""><div style="padding:7px 9px;font-size:11.5px;line-height:1.35"><b>${nm(i.outlet)}</b> · ${i.sec} #${i.n}<br><span style="color:var(--muted)">${i.date}</span>${i.resp!==''?` · score <b>${i.resp}</b>`:''}${i.note?`<br><span style="color:#b45309">${String(i.note).slice(0,70)}</span>`:''}</div></a>`;}).join('')+'</div>';
+  }catch(e){ host.innerHTML='<div class="md-callout">Could not load photos.</div>'; }
+}
 function renderDashboard(rep){
   const dash=document.getElementById('mdDash');
   const outlets=rep.outlets||[];
@@ -893,6 +911,23 @@ function renderDashboard(rep){
   // present sections = those with any data
   const secs=MDSEC.filter(([k])=>outlets.some(o=>o.sections[k]!=null));
   const keys=secs.map(s=>s[0]),labels=secs.map(s=>s[1]);
+  // ---- Sweets & Savouries: separate scorecard (never part of the main overall) ----
+  const ssOutlets=outlets.filter(o=>o.sections.SWEETS!=null).sort((a,b)=>b.sections.SWEETS-a.sections.SWEETS);
+  const ssAvg=ssOutlets.length?Math.round(ssOutlets.reduce((a,o)=>a+o.sections.SWEETS,0)/ssOutlets.length*10)/10:null;
+  const SSTAB=ssOutlets.length?'<div class="md-tab" data-t="ss">🍬 Sweets &amp; Savouries</div>':'';
+  const SSPAGE=ssOutlets.length?`
+     <div class="md-hero"><div class="md-gwrap"><div class="md-gc"><canvas id="mdGss"></canvas><div class="ctr"><b style="color:${mdColor(ssAvg)}">${Math.round(ssAvg)}%</b><s>S&amp;S average</s></div></div></div>
+       <div class="md-chips"><div class="md-chip"><div class="l">Best S&amp;S outlet</div><div class="v">${ssOutlets[0].outlet.replace('Sangeetha - ','')}</div><div class="n">${Math.round(ssOutlets[0].sections.SWEETS)}%</div></div><div class="md-chip"><div class="l">Needs attention</div><div class="v">${ssOutlets[ssOutlets.length-1].outlet.replace('Sangeetha - ','')}</div><div class="n">${Math.round(ssOutlets[ssOutlets.length-1].sections.SWEETS)}%</div></div><div class="md-chip"><div class="l">Outlets inspected</div><div class="v">${ssOutlets.length}</div><div class="n">this period</div></div><div class="md-chip"><div class="l">Separate scorecard</div><div class="v">S&amp;S</div><div class="n">not in main overall</div></div></div></div>
+     <div class="md-panel"><table class="md"><tr><th class="o">#</th><th class="o">Outlet</th><th>S&amp;S %</th><th class="o">Status</th></tr>${ssOutlets.map((o,i)=>{const v=o.sections.SWEETS;return `<tr><td class="o"><span class="md-rank ${i==0?'t':''}">${i+1}</span></td><td class="o">${o.outlet}</td><td class="c" style="background:${mdColor(v)}">${Math.round(v)}%</td><td class="o" style="font-weight:600;color:${mdColor(v)}">${v>=85?'On standard':v>=70?'Improve':'Action needed'}</td></tr>`;}).join('')}</table></div>
+     <div class="md-callout" style="margin-top:12px"><b>Sweets &amp; Savouries — Area Manager inspection.</b> Scored 0–5 per point, 51 points, 9 marked Critical (a 0 or 1 on a Critical point must be reported the same day). This scorecard is kept separate and does not change the outlet's main overall %.</div>
+     <div class="md-callout" style="margin-top:12px"><b>📷 S&amp;S photos</b></div><div id="mdSsPhotos"><div style="padding:20px;text-align:center;color:var(--muted)"><span class="spin"></span> Loading…</div></div>`:'';
+  if(!keys.length){
+    if(ssOutlets.length){ // S&S-only login (Area Manager): the S&S view IS the dashboard
+      dash.innerHTML=periodBar(rep)+`<div class="md-tabs"><div class="md-tab on" data-t="ss">🍬 Sweets &amp; Savouries</div></div><div class="md-page on" id="mdp-ss">${SSPAGE}</div>`;
+      bindPeriod(); mdGauge('mdGss',ssAvg); loadDashPhotos(rep,'mdSsPhotos','Sweets & Savouries'); return;
+    }
+    dash.innerHTML=periodBar(rep)+'<div class="md-callout" style="margin-top:12px">No audit data for your section in this period.</div>'; bindPeriod(); return;
+  }
   const secavg={};keys.forEach(k=>{const v=outlets.filter(o=>o.sections[k]!=null).map(o=>o.sections[k]);secavg[k]=v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null;});
   const grp=Math.round(outlets.reduce((a,o)=>a+(o.overall||0),0)/outlets.length*10)/10;
   const best=outlets[0],worst=outlets[outlets.length-1];
@@ -900,7 +935,7 @@ function renderDashboard(rep){
   const lbl=k=>MDSEC.find(s=>s[0]===k)[1];
   const wkNote=(rep.gran==='week'&&(!rep.weeks||!rep.weeks.length))?`<div class="md-callout" style="margin-bottom:12px">Weekly breakdown will appear once daily audits are submitted (from July). Showing the full month for now.</div>`:'';
   dash.innerHTML=periodBar(rep)+wkNote+`
-   <div class="md-tabs"><div class="md-tab on" data-t="ov">Overview</div><div class="md-tab" data-t="ol">Outlets</div><div class="md-tab" data-t="fs">Food Safety</div><div class="md-tab" data-t="cd">Consolidated Detail</div><div class="md-tab" data-t="hs">How Scores Work · Path to 100%</div></div>
+   <div class="md-tabs"><div class="md-tab on" data-t="ov">Overview</div><div class="md-tab" data-t="ol">Outlets</div><div class="md-tab" data-t="fs">Food Safety</div><div class="md-tab" data-t="cd">Consolidated Detail</div>${SSTAB}<div class="md-tab" data-t="ph">📷 Photos</div><div class="md-tab" data-t="hs">How Scores Work · Path to 100%</div></div>
    <div class="md-page on" id="mdp-ov">
      <div class="md-hero">
        <div class="md-g"><div class="md-gc"><canvas id="mdG"></canvas><div class="ctr"><b style="color:${mdColor(grp)}">${grp}%</b><s>Group Average</s></div></div><div style="font-size:11px;color:var(--muted);margin-top:8px">${rep.brand==='SRLPS'?'SRLPS':'Sangeetha'} · ${rep.month?rep.month.label:''} · ${outlets.length} outlets</div></div>
@@ -925,6 +960,8 @@ function renderDashboard(rep){
      <div class="md-panel"><table class="md" id="mdCons"></table></div>
      <div class="md-callout" style="margin-top:12px">Consolidated scorecard for <b>${rep.month?rep.month.label:''}</b> — every outlet against every section, with the group average and the gap to target (85%).</div>
    </div>
+   <div class="md-page" id="mdp-ss">${SSPAGE}</div>
+   <div class="md-page" id="mdp-ph"><div class="md-callout" style="margin-bottom:12px"><b>📷 Photos attached by the team</b> — for <b>${rep.month?rep.month.label:''}</b>. Tap a photo to open it full-size in Drive.</div><div id="mdPhotos"><div style="padding:30px;text-align:center;color:var(--muted)"><span class="spin"></span> Loading photos…</div></div></div>
    <div class="md-page" id="mdp-hs">
      <div class="md-callout"><b>How the score is calculated</b><br>
       • Each checklist item is rated <b>1 to 5</b> (or NA, which is excluded).<br>
@@ -941,6 +978,8 @@ function renderDashboard(rep){
   bindPeriod();
   dash.querySelectorAll('.md-tab').forEach(el=>el.onclick=()=>{dash.querySelectorAll('.md-tab').forEach(x=>x.classList.remove('on'));el.classList.add('on');dash.querySelectorAll('.md-page').forEach(p=>p.classList.remove('on'));document.getElementById('mdp-'+el.dataset.t).classList.add('on');});
   mdGauge('mdG',grp);
+  if(ssOutlets.length){ mdGauge('mdGss',ssAvg); loadDashPhotos(rep,'mdSsPhotos','Sweets & Savouries'); }
+  loadDashPhotos(rep,'mdPhotos',null);
   document.getElementById('mdSg').innerHTML=keys.map((k,i)=>`<div class="md-sg"><div class="md-sgc"><canvas id="mdsg${i}"></canvas><div class="ctr" style="color:${mdColor(secavg[k])}">${Math.round(secavg[k])}</div></div><div class="nm">${labels[i]}</div></div>`).join('');
   keys.forEach((k,i)=>mdGauge('mdsg'+i,secavg[k]));
   mdCharts.push(new Chart(document.getElementById('mdSecChart'),{type:'bar',data:{labels:labels,datasets:[{data:keys.map(k=>secavg[k]),backgroundColor:keys.map(k=>mdColor(secavg[k]))}]},options:{plugins:{legend:{display:false},title:{display:true,text:'Group Average by Section (%)'}},scales:{y:{max:100,ticks:{callback:v=>v+'%'}}}}}));
