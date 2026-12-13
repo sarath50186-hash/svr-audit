@@ -56,6 +56,12 @@
   .sc.zero.sel{background:var(--red);border-color:var(--red);color:#fff}
   .note-btn{margin-left:auto;background:none;border:1px solid var(--line);border-radius:8px;height:36px;width:40px;font-size:15px;cursor:pointer;color:var(--muted)}
   .note-btn.has{background:#fff7ed;border-color:var(--amber);color:var(--amber)}
+  .ph-btn.has{background:#eefcf3;border-color:var(--green);color:var(--green)}
+  .ph-btn.busy{opacity:.55}
+  .ph-box{margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .ph-box img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+  .ph-box .ph-x{background:none;border:1px solid var(--line);border-radius:8px;height:30px;padding:0 10px;font-size:12px;cursor:pointer;color:var(--muted)}
+  .ph-box .ph-s{font-size:12px;color:var(--muted)}
   .note-box{margin-top:8px}
   textarea{min-height:54px;resize:vertical}
   .hidden{display:none!important}
@@ -525,7 +531,69 @@ const AUDIT = [
    "Food material tested through internal or accredited lab; records checked",
    "Potable water (IS:10500, tested semi-annually with records) used as ingredient or in contact with food surfaces",
    "Measuring and monitoring devices calibrated periodically"]}
-]}
+]},
+{key:"SWEETS", title:"Sweets & Savouries", type:"rating", maxRef:255, groups:[
+  {name:"Stall Hygiene", items:[
+   "Display counter and glass cleanliness",
+   "Tray cleanliness",
+   "Serving utensil cleanliness",
+   "Separate tongs per product",
+   "Pest and food residue check — Critical"]},
+  {name:"Staff Hygiene", items:[
+   "Uniform and footwear cleanliness",
+   "Personal grooming standards",
+   "Hairnet and cap compliance",
+   "Gloves and tongs usage",
+   "Handwashing and hand hygiene"]},
+  {name:"Product Awareness", items:[
+   "Product names and prices known",
+   "Ingredients and shelf life known",
+   "Product explanation and recommendation"]},
+  {name:"Stock and Indent", items:[
+   "Daily indent raised before 8 pm",
+   "Physical stock matches system stock — Critical",
+   "Stock received checked against indent",
+   "Same-day stock entry in the system",
+   "FIFO followed",
+   "Overstock and shortages identified",
+   "Near-expiry and expired products — Critical",
+   "Returns to kitchen recorded",
+   "Packing material availability"]},
+  {name:"Wastage Management", items:[
+   "Expired and damaged products separated",
+   "Daily wastage recorded",
+   "Reason for wastage recorded",
+   "Wastage within limit"]},
+  {name:"Product Stickering", items:[
+   "Product name on sticker",
+   "Manufacturing date on sticker",
+   "Expiry date on sticker — Critical",
+   "Correct weight on sticker",
+   "MRP, FSSAI number and veg symbol on sticker"]},
+  {name:"Weighing, Billing and Cash", items:[
+   "Scale accurate and stamped — Critical",
+   "Box weight not charged to the customer — Critical",
+   "Every sale is billed — Critical",
+   "Cash tally — Critical",
+   "Card and UPI tally",
+   "Samples and complimentary items recorded",
+   "Cancelled and reprinted bills checked"]},
+  {name:"Sales Performance", items:[
+   "Previous day's sales reviewed",
+   "Daily sales target told to staff",
+   "Staff upsell",
+   "Target vs achievement reviewed",
+   "Average bill value known",
+   "Bulk and gift order enquiries logged"]},
+  {name:"Swiggy and Zomato", items:[
+   "Outlet is ON on both platforms — Critical",
+   "Available products are ON",
+   "Unavailable products are OFF",
+   "Rejected and cancelled orders reviewed",
+   "Online complaints and parcel sealing"]},
+  {name:"Follow-up", items:[
+   "Last visit's corrective actions closed",
+   "Outlet manager informed and signed off"]}]},
 ];
 </script>
 <script>
@@ -554,6 +622,7 @@ const AUTH_KEY='svrAuth';
 function saveAuth(o){try{localStorage.setItem(AUTH_KEY,JSON.stringify(o));}catch(e){}}
 function loadAuth(){try{return JSON.parse(localStorage.getItem(AUTH_KEY)||'null');}catch(e){return null;}}
 function clearAuth(){try{localStorage.removeItem(AUTH_KEY);}catch(e){}}
+/* silent re-login when the 6-hour session pass expires mid-audit */
 async function reauth(){
   const a=loadAuth();
   if(!a||!a.rememberToken) return false;
@@ -748,7 +817,7 @@ document.getElementById('dl_go').onclick=async()=>{
       lines.push(["Outlet","Audit Date","Section","Group","#","Checklist Item","Score","Comment"]);
       r.items.forEach(it=>lines.push([nm(it.outlet),it.date,it.sec,it.group,it.n,it.item,it.resp,it.note]));
       (r.missing||[]).forEach(o=>lines.push([nm(o),"","","","","No audit data for this outlet in this date range","",""]));
-      const csv="\ufeff"+lines.map(row=>row.map(q).join(",")).join("\r\n");
+      const csv="﻿"+lines.map(row=>row.map(q).join(",")).join("\r\n");
       const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
       const tag=r.outlets.length===1?nm(r.outlets[0]).replace(/\s+/g,'_'):(r.outlets.length+'outlets');
@@ -991,8 +1060,11 @@ function buildSections(list){
           : [0,1,2,3,4,5].map(n=>`<button class="sc${n===0?' zero':''}" data-v="${n}">${n}</button>`).join('')+`<button class="sc na" data-v="NA">NA</button>`;
         html+=`<div class="item" id="item_${id}">
           <div class="item-txt"><span class="item-num">${gi+1}.</span><span>${txt}</span>
-            <button class="note-btn" data-note="${id}" title="Add note">✎</button></div>
+            <button class="note-btn" data-note="${id}" title="Add note">✎</button>
+            <button class="note-btn ph-btn" data-ph="${id}" data-sec="${sec.key}" data-idx="${gi}" title="Attach photo (optional)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button></div>
           <div class="scale" data-sec="${sec.key}" data-idx="${gi}">${scale}</div>
+          <input type="file" accept="image/*" capture="environment" class="hidden" data-phin="${id}">
+          <div class="ph-box hidden" id="ph_${id}"></div>
           <div class="note-box hidden" id="note_${id}"><textarea placeholder="Notes / observations / evidence (optional)" data-noteinput="${id}"></textarea></div>
         </div>`;
         gi++;
@@ -1023,8 +1095,56 @@ elSections.addEventListener('click',e=>{
     recalc();
     return;
   }
+  const pb=e.target.closest('.ph-btn');
+  if(pb){ const inp=document.querySelector(`[data-phin="${pb.dataset.ph}"]`); if(inp) inp.click(); return; }
   const nb=e.target.closest('.note-btn');
   if(nb){document.getElementById('note_'+nb.dataset.note).classList.toggle('hidden');}
+});
+/* ---- optional photo per item: compress on the phone, upload to Drive ---- */
+const CAM_SVG='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+function shrinkImage(file,maxPx=1100,q=0.72){
+  return new Promise((res,rej)=>{
+    const fr=new FileReader();
+    fr.onerror=()=>rej(new Error('read'));
+    fr.onload=()=>{ const img=new Image();
+      img.onerror=()=>rej(new Error('decode'));
+      img.onload=()=>{ let {width:w,height:h}=img;
+        if(Math.max(w,h)>maxPx){ const s=maxPx/Math.max(w,h); w=Math.round(w*s); h=Math.round(h*s); }
+        const c=document.createElement('canvas'); c.width=w; c.height=h;
+        c.getContext('2d').drawImage(img,0,0,w,h);
+        res(c.toDataURL('image/jpeg',q)); };
+      img.src=fr.result; };
+    fr.readAsDataURL(file); });
+}
+function renderPhoto(id,sk,idx){
+  const box=document.getElementById('ph_'+id), v=state[sk][idx]||{}, btn=document.querySelector(`[data-ph="${id}"]`);
+  if(!box) return;
+  if(v.photo){ box.classList.remove('hidden');
+    box.innerHTML=`<a href="${v.photo}" target="_blank" rel="noopener"><img src="${v.thumb||v.photo}" alt="photo"></a><span class="ph-s">Attached</span><button class="ph-x" data-phdel="${id}" data-sec="${sk}" data-idx="${idx}">Remove</button>`;
+    if(btn) btn.classList.add('has');
+  } else { box.classList.add('hidden'); box.innerHTML=''; if(btn) btn.classList.remove('has'); }
+}
+elSections.addEventListener('click',e=>{
+  const x=e.target.closest('[data-phdel]');
+  if(x){ const sk=x.dataset.sec, idx=+x.dataset.idx;
+    if(state[sk][idx]){ delete state[sk][idx].photo; delete state[sk][idx].thumb; }
+    renderPhoto(x.dataset.phdel,sk,idx); }
+});
+elSections.addEventListener('change',async e=>{
+  const inp=e.target.closest('[data-phin]'); if(!inp||!inp.files||!inp.files[0]) return;
+  const id=inp.dataset.phin, btn=document.querySelector(`[data-ph="${id}"]`);
+  const sk=btn.dataset.sec, idx=+btn.dataset.idx, file=inp.files[0];
+  const outlet=document.getElementById('m_outlet').value.trim(), date=document.getElementById('m_date').value;
+  if(!outlet||!date){ toast('Select the Outlet and Audit Date before attaching a photo.',4000); inp.value=''; return; }
+  btn.classList.add('busy'); btn.innerHTML='<span style="font-size:12px;font-weight:700">…</span>';
+  try{
+    const dataUrl=await shrinkImage(file);
+    const sec=AUDIT.find(s=>s.key===sk);
+    const r=await apiAuthed({action:'upload_photo',outlet,date,section:sec?sec.title:sk,n:idx+1,dataUrl});
+    if(r&&r.ok){ state[sk][idx]=Object.assign(state[sk][idx]||{},{photo:r.url,thumb:r.thumb||dataUrl}); renderPhoto(id,sk,idx); toast('✓ Photo attached',1800); }
+    else { state[sk][idx]=Object.assign(state[sk][idx]||{},{photo:'',thumb:''}); toast((r&&r.error)||'Photo upload failed — try again.',4500); }
+  }catch(err){ toast('Could not read that photo — try again.',4000); }
+  btn.classList.remove('busy'); btn.innerHTML=CAM_SVG; inp.value='';
 });
 elSections.addEventListener('input',e=>{
   const ta=e.target.closest('[data-noteinput]');
@@ -1113,7 +1233,7 @@ function collect(){
       const v=state[sec.key][gi]||{};
       items.push({n:gi+1,group:g.name||sec.title,item:txt,
         response: v.value===undefined?'':(v.value==='NA'?'NA':(sec.type==='yesno'?(v.value===2?'Yes':'No'):v.value)),
-        note:v.note||''});
+        note:v.note||'', photo:v.photo||''});
       gi++;
     }));
     return {key:sec.key,title:sec.title,type:sec.type,score:s.score,max:s.max,pct:s.pct,answered:s.answered,total:s.total,items};
