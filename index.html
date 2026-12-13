@@ -289,6 +289,7 @@ const CONFIG = {
       "Sangeetha - Medavakkam",
       "Sangeetha - Mylapore",
       "Sangeetha - Nandambakkam",
+      "Sangeetha - OMR",
       "Sangeetha - Perangalathur",
       "Sangeetha - Poonamallee",
       "Sangeetha - RA Puram",
@@ -906,7 +907,8 @@ async function loadDashPhotos(rep,hostId,onlySection){
 }
 function renderDashboard(rep){
   const dash=document.getElementById('mdDash');
-  const outlets=rep.outlets||[];
+  const official=(CONFIG.OUTLETS_BY_BRAND&&CONFIG.OUTLETS_BY_BRAND[SESSION.brand])||[];
+  const outlets=(rep.outlets||[]).filter(o=>official.includes(o.outlet));   // only the official outlet list — hand-typed names never reach the scorecard
   if(!outlets.length){dash.innerHTML=periodBar(rep)+'<div class="md-callout" style="margin-top:12px">No audit submissions for this period yet. Pick another month above, or once audits are submitted the scorecard appears here.</div>';bindPeriod();return;}
   // present sections = those with any data
   const secs=MDSEC.filter(([k])=>outlets.some(o=>o.sections[k]!=null));
@@ -1041,7 +1043,6 @@ function populateOutlets(brand){
   const sel=document.getElementById('m_outlet');
   sel.innerHTML='<option value="">Select outlet…</option>';
   list.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o;sel.appendChild(op);});
-  const other=document.createElement('option');other.value="__other";other.textContent="Other…";sel.appendChild(other);
 }
 
 /* ---------- init meta (outlet + date) ---------- */
