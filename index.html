@@ -222,6 +222,10 @@
         <input type="text" id="m_manager" placeholder="Outlet manager">
       </div>
     </div>
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" id="btnLoadPrev" style="flex:0 0 auto;padding:10px 14px;border:1px solid var(--brand);background:#fff;color:var(--brand);border-radius:10px;font-size:13.5px;font-weight:700;cursor:pointer">⟲ Load previous audit</button>
+      <span style="font-size:12px;color:var(--muted)">Made a mistake? Pick the same outlet and date, load the last audit, change the point, and submit again.</span>
+    </div>
   </div>
 
   <div class="tabs" id="tabs"></div>
@@ -284,17 +288,23 @@ const CONFIG = {
   DEFAULT_BRAND: "SANGEETHA",
   OUTLETS_BY_BRAND: {
     SANGEETHA: [
+      "Sangeetha - Airport",
+      "Sangeetha - Egmore",
+      "Sangeetha - Greams Road",
       "Sangeetha - Guindy",
       "Sangeetha - Kovilambakkam",
       "Sangeetha - Medavakkam",
       "Sangeetha - Mylapore",
       "Sangeetha - Nandambakkam",
+      "Sangeetha - Nelson Manickam",
+      "Sangeetha - Nungambakkam",
       "Sangeetha - OMR",
       "Sangeetha - Perangalathur",
       "Sangeetha - Poonamallee",
       "Sangeetha - RA Puram",
       "Sangeetha - Ramapuram",
       "Sangeetha - Santhome",
+      "Sangeetha - Triplicane",
       "Sangeetha - Urapakkam"
     ],
     SRLPS: [
@@ -1212,6 +1222,38 @@ function sectionScore(sec){
 }
 function colorFor(pct){return pct>=85?'var(--green)':pct>=70?'var(--amber)':'var(--red)';}
 
+/* ---- Load previous audit: pre-fill the form from the latest submission for this outlet + date ---- */
+document.getElementById('btnLoadPrev').onclick=async()=>{
+  const outlet=document.getElementById('m_outlet').value.trim(), date=document.getElementById('m_date').value;
+  if(!outlet||!date){ toast('Select the Outlet and Audit Date first.',3500); return; }
+  if(!SESSION||!SESSION.token){ toast('Please log in first.',3000); return; }
+  const b=document.getElementById('btnLoadPrev'); b.disabled=true; const old=b.textContent; b.textContent='Loading…';
+  try{
+    const r=await apiAuthed({action:'checklist_data',outlets:[outlet],from:date,to:date});
+    if(!r.ok||!r.items||!r.items.length){
+      toast((r&&r.dates&&r.dates.length)?('No audit on '+date+'. Dates with audits: '+r.dates.slice(0,5).join(', ')):'No previous audit found for this outlet on this date.',5000);
+    } else {
+      let filled=0, secsHit={};
+      r.items.forEach(it=>{
+        const sec=AUDIT.find(s=>s.title===it.sec); if(!sec) return;
+        if(!RENDERED.find(s=>s.key===sec.key)) return;        // only sections this login can see
+        const idx=(+it.n)-1, id=sec.key+'_'+idx; if(!(idx>=0)) return;
+        let v; const resp=String(it.resp==null?'':it.resp).trim();
+        if(resp==='') v=undefined; else if(resp==='NA') v='NA'; else if(sec.type==='yesno') v=(resp==='Yes'||resp==='2')?2:0; else v=+resp;
+        state[sec.key][idx]=Object.assign(state[sec.key][idx]||{},{value:v,note:it.note||'',photo:it.photo||'',thumb:''});
+        const scale=document.querySelector(`.scale[data-sec="${sec.key}"][data-idx="${idx}"]`);
+        if(scale){ [...scale.children].forEach(c=>c.classList.remove('sel')); if(v!==undefined){ const btn=scale.querySelector(`.sc[data-v="${v}"]`); if(btn) btn.classList.add('sel'); } }
+        const ta=document.querySelector(`[data-noteinput="${id}"]`); if(ta){ ta.value=it.note||''; const nb=document.querySelector(`[data-note="${id}"]`); if(nb) nb.classList.toggle('has',!!(it.note||'').trim()); }
+        renderPhoto(id,sec.key,idx);
+        if(v!==undefined) filled++; secsHit[sec.title]=1;
+      });
+      recalc();
+      toast(`✓ Loaded ${filled} points from ${date} (${Object.keys(secsHit).join(', ')}). Change what you need, then Submit.`,6000);
+      const first=document.querySelector('.sec-panel:not(.hidden)'); if(first) first.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+  }catch(e){ toast('Could not load — try again.',4000); }
+  b.disabled=false; b.textContent=old;
+};
 function recalc(){
   let tScore=0,tMax=0,tAns=0,tTot=0;
   if(!RENDERED.length) return {tScore,tMax,oPct:0,tAns,tTot};
